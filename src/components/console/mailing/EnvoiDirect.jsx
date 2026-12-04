@@ -53,15 +53,28 @@ export default function EnvoiDirect({ population, email, nom }) {
   const [message, setMessage] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [historique, setHistorique] = useState(null);
+  // Un site sans module mailing répond { disponible: false } au lieu d'une
+  // liste : rien à envoyer ni à relire, le bloc entier disparaît. Lire cet
+  // objet comme une liste faisait planter toute la fiche (page blanche).
+  const [indisponible, setIndisponible] = useState(false);
 
   const chargerHistorique = useCallback(() => {
     if (!email) return;
-    mailingService.historique(currentApp, email).then(({ data, error }) => setHistorique(error ? null : data || []));
+    mailingService.historique(currentApp, email).then(({ data, error }) => {
+      if (error) { setHistorique(null); return; }
+      if (data && !Array.isArray(data)) {
+        setIndisponible(data.disponible === false);
+        setHistorique(null);
+        return;
+      }
+      setIndisponible(false);
+      setHistorique(data || []);
+    });
   }, [currentApp, email]);
 
   useEffect(() => { chargerHistorique(); }, [chargerHistorique]);
 
-  if (!email || !lecture) return null;
+  if (!email || !lecture || indisponible) return null;
 
   const contenu = { objet, corps_html: corps, population, criteres: { emails: [email] } };
 
