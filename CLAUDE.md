@@ -436,6 +436,16 @@ sites-design.md).
   nouveau canal se loge dans une fonction existante. Les profils et organisations
   « majordhome » encore présents dans la base de Baikal sont une copie figée, à retirer
   (lot 3) une fois établi qui s'y connecte encore.
+- **Fonctions du socle d'organisation et de rôle : garde positive** (migration `20261220100000`, essais
+  `supabase/essais/gardes-socle/`) : `create_organization` / `update_organization` = super admin ou `service_role` ;
+  `update_user_role` exige un profil, une cible de la même organisation (sauf super admin) et un rôle pris dans
+  `org_admin | team_leader | user` ; les neuf fonctions (avec `delete_organization`, `update_member_role`,
+  `get_admin_stats`, `get_invitations`, `get_pending_users`, `get_users_for_admin`) sont fermées à `anon`, et leurs
+  versions `core` au `service_role` seul : la console passe par les enveloppes `public` (le schéma `core` est servi
+  par l'API, et l'appeler directement sautait le refus `site_base_dediee`). Une cible super admin est refusée. Une garde
+  s'écrit `IF (autorisé) IS NOT TRUE THEN RAISE … USING ERRCODE = '42501'`, jamais `IF rôle != … THEN` (NULL sans
+  profil : le refus est sauté) ; un `REVOKE … FROM anon` sans `PUBLIC` ne retire rien — vérifier par
+  `has_function_privilege`. Un compte connecté sans profil est un appelant à essayer à part.
 - Gotcha `auth.users` : des comptes insérés en SQL avec `confirmation_token` /
   `recovery_token` / `email_change*` NULL font échouer `auth.admin.listUsers` (« Database
   error finding users ») ; corrigé le 08/09 en mettant `''` sur les 5 comptes `@test.com`.
