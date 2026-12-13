@@ -15,9 +15,11 @@
 -- Après : autorisation POSITIVE (« IF (autorisé) IS NOT TRUE THEN refuser »),
 -- un refus d'autorisation est une exception 42501, et le droit d'exécuter est
 -- retiré à PUBLIC et anon sur les neuf fonctions, core et public. La console
--- les appelle connectée : authenticated et service_role le gardent.
+-- appelle les enveloppes public connectée : authenticated et service_role les
+-- gardent ; les fonctions core ne sont plus appelables que par le serveur.
+-- update_user_role refuse en plus toute cible super administrateur.
 -- Les enveloppes public ne changent pas (dont le refus `site_base_dediee`).
--- Essai sans écriture : supabase/essais/gardes-socle-organisation.sql.
+-- Essai sans écriture : supabase/essais/gardes-socle/ (Postgres jetable).
 -- Rejouable. À appliquer isolément (db query --linked -f), jamais par db push.
 -- ============================================================================
 
@@ -174,6 +176,11 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'Utilisateur non trouvé');
     END IF;
 
+    -- Un super administrateur ne se modifie pas par cette fonction, même par un autre super administrateur
+    IF v_target_old_role = 'super_admin' THEN
+        RAISE EXCEPTION 'Un super administrateur ne se modifie pas par cette fonction' USING ERRCODE = '42501';
+    END IF;
+
     -- Définir les niveaux hiérarchiques (1 = plus haut)
     v_current_level := CASE v_current_user_role
         WHEN 'super_admin' THEN 1
@@ -323,40 +330,64 @@ $function$;
 -- ---------------------------------------------------------------------------
 -- 5. Droit d'exécuter. PUBLIC n'est pas optionnel : anon en hérite, et un
 --    REVOKE … FROM anon seul réussit sans rien retirer.
+--    Les fonctions core ne sont appelables que par le serveur : un compte
+--    connecté passe par l'enveloppe public (SECURITY DEFINER), jamais par le
+--    schéma core servi tel quel, qui contournerait les refus de l'enveloppe.
+--    Enveloppes public : comptes connectés (la console) et serveur.
 -- ---------------------------------------------------------------------------
-REVOKE EXECUTE ON FUNCTION core.create_organization(text, text, text, text, jsonb, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.create_organization(text, text, text, text, jsonb, text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.create_organization(text, text, text, text, jsonb, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.create_organization(text, text, text, text, jsonb, text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.create_organization(text, text, text, text, jsonb, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_organization(text, text, text, text, jsonb, text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.update_organization(uuid, text, text, text, jsonb, boolean, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.update_organization(uuid, text, text, text, jsonb, boolean, text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.update_organization(uuid, text, text, text, jsonb, boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.update_organization(uuid, text, text, text, jsonb, boolean, text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.update_organization(uuid, text, text, text, jsonb, boolean, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_organization(uuid, text, text, text, jsonb, boolean, text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.delete_organization(uuid, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.delete_organization(uuid, boolean) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.delete_organization(uuid, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.delete_organization(uuid, boolean) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.delete_organization(uuid, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_organization(uuid, boolean) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.update_user_role(uuid, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.update_user_role(uuid, text, text, text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.update_user_role(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.update_user_role(uuid, text, text, text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.update_user_role(uuid, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_user_role(uuid, text, text, text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.update_member_role(uuid, uuid, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.update_member_role(uuid, uuid, text, text, text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.update_member_role(uuid, uuid, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.update_member_role(uuid, uuid, text, text, text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.update_member_role(uuid, uuid, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_member_role(uuid, uuid, text, text, text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.get_admin_stats(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.get_admin_stats(uuid) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.get_admin_stats(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.get_admin_stats(uuid) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.get_admin_stats(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_admin_stats(uuid) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.get_invitations(uuid, boolean, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.get_invitations(uuid, boolean, boolean) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.get_invitations(uuid, boolean, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.get_invitations(uuid, boolean, boolean) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.get_invitations(uuid, boolean, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_invitations(uuid, boolean, boolean) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.get_pending_users(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.get_pending_users(text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.get_pending_users(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.get_pending_users(text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.get_pending_users(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_pending_users(text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION core.get_users_for_admin(uuid, text, integer, integer, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION core.get_users_for_admin(uuid, text, integer, integer, text) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION core.get_users_for_admin(uuid, text, integer, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION core.get_users_for_admin(uuid, text, integer, integer, text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public.get_users_for_admin(uuid, text, integer, integer, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_users_for_admin(uuid, text, integer, integer, text) TO authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 6. Contrôle : par NOM (une surcharge oubliée ci-dessus serait vue ici).
+--    Un écart annule toute la migration.
+-- ---------------------------------------------------------------------------
+DO $controle$
+DECLARE v_liste text;
+BEGIN
+  SELECT string_agg(n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ', ')
+  INTO v_liste
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname IN ('core', 'public')
+    AND p.proname IN ('create_organization', 'update_organization', 'delete_organization', 'update_user_role', 'update_member_role', 'get_admin_stats', 'get_invitations', 'get_pending_users', 'get_users_for_admin')
+    AND (has_function_privilege('anon', p.oid, 'EXECUTE')
+         OR (n.nspname = 'core' AND has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+         OR NOT has_function_privilege('service_role', p.oid, 'EXECUTE'));
+  IF v_liste IS NOT NULL THEN
+    RAISE EXCEPTION 'gardes du socle : droit d''exécuter inattendu sur %', v_liste;
+  END IF;
+END $controle$;
